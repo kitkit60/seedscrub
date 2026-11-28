@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Unit and CLI tests
+        run: python -m unittest discover -v
+      - name: Install package
+        run: python -m pip install .
+      - name: Verify installed CLI and clean output
+        env:
+          SEEDSCRUB_SALT: ci-test-salt
+        run: |
+          seedscrub --version
+          seedscrub detect tests/fixtures/sample.sql --json > /tmp/detect.json
+          seedscrub scrub tests/fixtures/sample.sql -o /tmp/clean.sql --json > /tmp/report.json
+          if grep -q 'alice@real.com' /tmp/clean.sql; then
+            echo "ERROR: raw PII survived scrubbing"
+            exit 1
+          fi
+          python -c "import json; d=json.load(open('/tmp/report.json')); assert d['stats']['values_changed'] > 0"

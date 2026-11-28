@@ -1,0 +1,1 @@
+"""seedscrub tests."""
