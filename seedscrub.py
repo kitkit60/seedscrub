@@ -23,7 +23,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 EXIT_OK = 0
 EXIT_ERROR = 2
 
@@ -264,8 +264,10 @@ class Scrubber:
         try:
             data = json.loads(text)
         except (ValueError, TypeError):
+            # Fail closed: an unparseable JSON cell may contain PII, so never
+            # copy it through to the scrubbed output unchanged.
             self.stats["json_parse_failed"] += 1
-            return text
+            return "redacted-json-" + _hex(_digest(self.salt, "json", text), 16)
         walk(data, [])
         return json.dumps(data, separators=(",", ":"), ensure_ascii=False)
 
@@ -473,6 +475,7 @@ def scrub_dump(input_path: str, output_path: Optional[str], scrubber: Scrubber,
         final_path = output_path
         sink = os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape", newline="")
 
+    success = False
     try:
         with open(input_path, "r", encoding="utf-8", errors="surrogateescape", newline="") as handle:
             for kind, payload in iter_dump_units(handle):
@@ -487,12 +490,16 @@ def scrub_dump(input_path: str, output_path: Optional[str], scrubber: Scrubber,
                 else:
                     (table, columns), line = payload
                     sink.write(transform_copy_row(line, columns, table, scrubber))
+        success = True
     except OSError as exc:
         raise ScrubError("cannot process dump: %s" % (exc.strerror or "error"))
     finally:
         if final_path:
             sink.close()
-            os.replace(temp_name, final_path)
+            if success:
+                os.replace(temp_name, final_path)
+            else:
+                os.unlink(temp_name)
 
     return {
         "input": os.path.basename(input_path),
@@ -549,7 +556,9 @@ def scrub_sqlite(input_path: str, output_path: Optional[str], scrubber: Scrubber
                  dry_run: bool = False) -> dict:
     if not os.path.isfile(input_path):
         raise ScrubError("SQLite database not found: %s" % input_path)
-    if dry_run or output_path is None:
+    if not dry_run and output_path is None:
+        raise ScrubError("output path is required for db scrub; in-place modification is not supported")
+    if dry_run:
         working = input_path
     else:
         directory = os.path.dirname(os.path.abspath(output_path)) or "."
@@ -564,7 +573,10 @@ def scrub_sqlite(input_path: str, output_path: Optional[str], scrubber: Scrubber
                 target.write(chunk)
         working = output_path
 
-    connection = sqlite3.connect(working)
+    if dry_run:
+        connection = sqlite3.connect(Path(working).resolve().as_uri() + "?mode=ro", uri=True)
+    else:
+        connection = sqlite3.connect(working)
     try:
         connection.execute("PRAGMA foreign_keys=OFF")
         tables = [row[0] for row in connection.execute(
@@ -607,11 +619,12 @@ def scrub_sqlite(input_path: str, output_path: Optional[str], scrubber: Scrubber
                         updates.append('"%s"=?' % column.replace('"', '""'))
                         params.append(new_value)
                         scrubber.stats["values_changed"] += 1
-                if updates:
+                if updates and not dry_run:
                     params.append(rowid)
                     connection.execute('UPDATE "%s" SET %s WHERE rowid=?' % (
                         table.replace('"', '""'), ", ".join(updates)), params)
-        connection.commit()
+        if not dry_run:
+            connection.commit()
     finally:
         connection.close()
     return {

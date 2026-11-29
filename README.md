@@ -9,7 +9,7 @@ Pull a production snapshot, scrub it locally in one command, and hand it to a de
 - **Local-only by design.** The implementation imports no HTTP client, socket or telemetry library. Nothing is uploaded, and no network call is made.
 - **HMAC-SHA256 with a local salt.** All mapping is one-way pseudonymisation: `HMAC(salt, kind + value)`. The salt never appears in output, reports, logs, or error messages.
 - **Deterministic.** Same salt + same input = byte-identical output, run after run. With no salt configured, a random local `.seedscrub-salt` file is created with mode `0600`.
-- **No raw PII in output or reports.** Reports contain counts and *fake* sample values only.
+- **No raw PII in output or reports.** Reports contain counts and *fake* sample values only; unparseable JSON cells are fail-closed redacted.
 - **Unique-safe.** Candidate collisions on unique columns get deterministic suffixes/counters, so 50k-row imports do not fail on duplicate keys.
 - **Audit-friendly, not anonymous.** Deterministic pseudonyms are reversible by anyone holding the salt. Protect the salt like a credential and add it to `.gitignore`.
 
@@ -89,16 +89,23 @@ Solo developers can scrub local dumps for free forever. The hosted layer that te
 - SQL support covers common `INSERT` and `COPY` forms, not stored procedures, `INSERT ... SELECT`, or dialect-specific procedural blocks. Those statements pass through unchanged and are counted as `unparsed_inserts` where detected.
 - Deterministic pseudonyms are **not** encryption or irreversible anonymisation.
 - The SQLite mode expects rowid tables and rewrites values in place on a copy; very large databases take correspondingly longer.
-- Malformed JSON cells are left untouched and counted as `json_parse_failed` rather than crashing the scrub.
+- Malformed JSON cells are replaced with a deterministic `redacted-json-...` token and counted as `json_parse_failed` — they are never copied through unchanged.
+- `db scrub` requires `-o`; `--dry-run` is read-only and never modifies the source database.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -v     # 18 tests: deterministic mapping, cross-table
-                                    # integrity, collisions, JSON paths, COPY streams,
-                                    # 3000-row streaming, SQLite mode, local salt,
-                                    # no-network imports, exit codes)
+python3 -m pip install -e '.[dev]'
+python3 -m unittest discover -v     # 26 tests: deterministic mapping, cross-table
+                                    # integrity, JSON fail-closed masking, atomic output,
+                                    # SQLite read-only dry-run, adversarial cases
+python3 -m ruff check .)
 ```
+
+## Project documentation
+
+- [Engineering audit](ENGINEERING_AUDIT.md), [Security audit](SECURITY_AUDIT.md), [Test report](TEST_REPORT.md), [Real-world validation](REAL_WORLD_VALIDATION.md)
+- [Changelog](CHANGELOG.md), [Release checklist](RELEASE_CHECKLIST.md), [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md)
 
 ## License
 

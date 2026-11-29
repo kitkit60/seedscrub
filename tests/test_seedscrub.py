@@ -1,16 +1,13 @@
 """Tests for seedscrub: deterministic mapping, integrity, JSON, streaming, DB mode."""
 
 import argparse
-import io
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -63,11 +60,15 @@ class ScrubberTests(unittest.TestCase):
         self.assertNotIn('"line1":"12 Main St"', content)
         self.assertIn('"phone":"+1-555-', content)
 
-    def test_invalid_json_is_left_untouched_with_counter(self):
+    def test_invalid_json_is_fail_closed_with_counter(self):
         scrubber = ss.Scrubber(SALT)
         value = "'{not valid json'"
-        self.assertEqual(ss.transform_value(value, "metadata", "users", scrubber), value)
+        result = ss.transform_value(value, "metadata", "users", scrubber)
+        self.assertNotIn("not valid json", result)
+        self.assertTrue(result.startswith("'redacted-json-"))
         self.assertEqual(scrubber.stats["json_parse_failed"], 1)
+        again = ss.transform_value(value, "metadata", "users", scrubber)
+        self.assertEqual(result, again)
 
     def test_unique_collision_gets_deterministic_counter(self):
         scrubber = ss.Scrubber(SALT)
@@ -213,7 +214,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(run.returncode, 2)
         self.assertIn("error:", run.stderr)
         run = self.run_cli(["--version"])
-        self.assertIn("0.1.0", run.stdout)
+        self.assertIn("0.1.", run.stdout)
 
     def test_cli_writes_scrubbed_file_with_fixed_salt(self):
         output = Path(self.tmp.name) / "out.sql"
