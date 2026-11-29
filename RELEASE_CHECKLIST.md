@@ -11,8 +11,8 @@
 | Mutation testing | PASS | 2/2 mutants killed |
 | Clean install from built wheel + FK check | PASS | fresh venv, independent `PRAGMA foreign_key_check` |
 | Documentation set complete | PASS | audit, security, test, validation, README, CHANGELOG, CONTRIBUTING, SECURITY |
-| CI green on release commit | PENDING | fill after push/watch |
-| Tag and Release v0.1.1 with artifacts/checksums | PENDING | fill after publishing |
-| Clean install from published artifact | PENDING | fill after publishing |
+| CI green on release commit | PASS | run `46221820788`, all 5 matrix jobs success on `b671287b48f67fe50a4dbc8c0f9717204a406985` |
+| Tag and Release v0.1.1 with artifacts/checksums | PASS | https://github.com/kitkit60/seedscrub/releases/tag/v0.1.1 (wheel, sdist, SHA256SUMS) |
+| Clean install from published artifact | PASS | fresh venv, downloaded wheel scrubbed fixture with no fixture PII remaining; checksums verified |
 
-Status: **public beta ready** pending release gates; no unresolved critical/high security issue.
+Status: **PRODUCTION READY** — all functional, security, packaging, CI and published-artifact gates pass. Pseudonymization (not anonymization) and salt handling are documented.
